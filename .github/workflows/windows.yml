@@ -1,0 +1,52 @@
+name: Windows
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p companion
+      - run: cargo build --locked --release
+      - shell: bash
+        run: |
+          mkdir BlackglassCompanion
+          cp target/release/BlackglassCompanion.exe target/release/blackglass_camera.dll LICENSE README.md BlackglassCompanion/
+          7z a BlackglassCompanion.zip BlackglassCompanion
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: BlackglassCompanion
+          path: BlackglassCompanion.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: BlackglassCompanion
+      - run: |
+          sha256sum BlackglassCompanion.zip > BlackglassCompanion.zip.sha256
+          gh release create "$TAG" BlackglassCompanion.zip BlackglassCompanion.zip.sha256 --repo "$GITHUB_REPOSITORY" --prerelease --title "Blackglass Companion $TAG" \
+            --notes "Windows 10 or 11, 64-bit. [How to install](https://github.com/$GITHUB_REPOSITORY#install)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}

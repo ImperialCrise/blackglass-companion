@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["shared", "companion", "camera"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+windows = "=0.61.3"
+windows-core = "=0.61.2"
+shared = { path = "shared" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+overflow-checks = true
