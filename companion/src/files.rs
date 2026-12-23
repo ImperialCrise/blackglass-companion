@@ -39,13 +39,7 @@ impl Receiver {
 
     #[cfg_attr(feature = "trial", allow(dead_code))]
     fn on_desktop() -> Result<Self, Error> {
-        let desktop = unsafe {
-            let path = SHGetKnownFolderPath(&FOLDERID_Desktop, KNOWN_FOLDER_FLAG(0), None)?;
-            let text = path.to_string();
-            CoTaskMemFree(Some(path.0.cast()));
-            PathBuf::from(text?)
-        };
-        Ok(Self::at(desktop.join(crate::language::in_french_or("Depuis le Mac", "From Mac"))))
+        Ok(Self::at(desktop()?.join(crate::language::in_french_or("Depuis le Mac", "From Mac"))))
     }
 
     fn at(folder: PathBuf) -> Self {
@@ -114,6 +108,16 @@ impl Drop for Receiver {
     }
 }
 
+#[cfg_attr(feature = "trial", allow(dead_code))]
+pub fn desktop() -> Result<PathBuf, Error> {
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Desktop, KNOWN_FOLDER_FLAG(0), None)?;
+        let text = path.to_string();
+        CoTaskMemFree(Some(path.0.cast()));
+        Ok(PathBuf::from(text?))
+    }
+}
+
 /// Keeps a plain name: no folder, hidden stream (:) or name reserved by Windows
 fn safe_name(name: &str) -> String {
     let clean: String = name
@@ -134,7 +138,7 @@ fn safe_name(name: &str) -> String {
     if full.is_empty() || reserved { format!("File {full}").trim().to_string() } else { full.to_string() }
 }
 
-fn free_path(folder: &Path, name: &str) -> PathBuf {
+pub fn free_path(folder: &Path, name: &str) -> PathBuf {
     let path = folder.join(name);
     if !path.exists() {
         return path;

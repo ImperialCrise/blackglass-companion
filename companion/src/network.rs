@@ -1,6 +1,8 @@
 use crate::protocol::*;
 use crate::clipboard::{self, Clip};
-use crate::{files, log, Hub};
+use crate::music::Order;
+use crate::news::{Told, Wish};
+use crate::{files, leaving, log, outbox, Hub};
 use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, WebPkiSupportedAlgorithms};
 use rustls::pki_types::pem::PemObject;
@@ -235,7 +237,7 @@ impl Link {
 
 type Failure = Box<dyn std::error::Error>;
 
-fn converse(socket: TcpStream, config: Arc<ServerConfig>, hub: &Hub, video: &SyncSender<Vec<u8>>, waiting: Waiting) -> Result<(), Failure> {
+fn converse(socket: TcpStream, config: Arc<ServerConfig>, hub: &Arc<Hub>, video: &SyncSender<Vec<u8>>, waiting: Waiting) -> Result<(), Failure> {
     let mut link = Link::new(socket, config)?;
     loop {
         let Some(messages) = link.poll()? else { return Ok(()) };
@@ -251,6 +253,7 @@ fn converse(socket: TcpStream, config: Arc<ServerConfig>, hub: &Hub, video: &Syn
                 Some(&ROLE_FILES) => receive_files(link, rest),
                 Some(&ROLE_MOUSE) => receive_mouse(link, rest, hub),
                 Some(&ROLE_CLIPBOARD) => share_clipboard(link, rest, hub),
+                Some(&ROLE_OUTBOX) => send_files(link, rest, hub),
                 _ => Err("unknown role".into()),
             };
         }
@@ -279,6 +282,73 @@ fn receive_files(mut link: Link, mut messages: Vec<Message>) -> Result<(), Failu
             None => return Ok(()),
         }
     }
+}
+
+const FILE_CHUNK: usize = 60 * 1024;
+/// The Mac closes the file, then answers
+const FILE_ANSWER: Duration = Duration::from_secs(30);
+
+/// One after the other, until nothing is left
+fn send_files(mut link: Link, mut messages: Vec<Message>, hub: &Hub) -> Result<(), Failure> {
+    link.tls.set_buffer_limit(Some(1024 * 1024));
+    while let Some(path) = hub.outbox.next() {
+        let Ok(mut file) = outbox::open(&path) else {
+            hub.outbox.refuse(&path);
+            continue;
+        };
+        let size = file.metadata()?.len();
+        let mut head = size.to_le_bytes().to_vec();
+        head.push(0);
+        head.extend(path.file_name().unwrap_or_default().to_string_lossy().as_bytes());
+        link.send(FILE_BEGIN, &head)?;
+
+        let (mut left, mut ended, mut bytes) = (size, None::<Instant>, vec![0; FILE_CHUNK]);
+        let received = 'file: loop {
+            for message in messages.drain(..) {
+                if message.kind == FILE_RESULT {
+                    break 'file message.content == [1];
+                }
+            }
+            if ended.is_some_and(|when| when.elapsed() > FILE_ANSWER) {
+                return Err("the Mac did not confirm the file".into());
+            }
+            for _ in 0..8 {
+                if ended.is_some() {
+                    break;
+                }
+                if left == 0 {
+                    link.send(FILE_END, &[])?;
+                    ended = Some(Instant::now());
+                    break;
+                }
+                let count = file.read(&mut bytes[..FILE_CHUNK.min(left as usize)])?;
+                if count == 0 {
+                    return Err("the file became shorter".into());
+                }
+                left -= count as u64;
+                link.send(FILE_DATA, &bytes[..count])?;
+            }
+            // Everything must leave before reading more of the file
+            loop {
+                match link.poll()? {
+                    Some(next) => messages.extend(next),
+                    None => return Err("the Mac hung up".into()),
+                }
+                if !link.tls.wants_write() {
+                    break;
+                }
+            }
+        };
+        drop(file);
+        if received {
+            if let Err(error) = hub.outbox.sent(&path) {
+                log::write(&format!("To Mac, putting away: {error}"));
+            }
+        } else {
+            hub.outbox.refuse(&path);
+        }
+    }
+    Ok(())
 }
 
 const CLIP_CHUNK: usize = 60 * 1024;
@@ -375,17 +445,23 @@ fn receive_mouse(mut link: Link, mut messages: Vec<Message>, hub: &Hub) -> Resul
     result
 }
 
-fn live(mut link: Link, mut messages: Vec<Message>, hub: &Hub, video: &SyncSender<Vec<u8>>) -> Result<(), Failure> {
+fn live(mut link: Link, mut messages: Vec<Message>, hub: &Arc<Hub>, video: &SyncSender<Vec<u8>>) -> Result<(), Failure> {
     let session = hub.session.fetch_add(1, Ordering::AcqRel) + 1;
     hub.sound.lock().unwrap().clear();
     hub.cursor_on_mac.store(false, Ordering::Release);
+    hub.news.reset();
     let name = link.tls.peer_certificates().and_then(|chain| crate::sunshine::mac_name(chain.first()?.as_ref()));
     *hub.mac_name.lock().unwrap() = name.unwrap_or("Mac".into());
     log::write("Mac connected");
     hub.connected.fetch_add(1, Ordering::AcqRel);
-    let result = exchange(&mut link, &mut messages, hub, video, session);
+    let mut goodbye = false;
+    let result = exchange(&mut link, &mut messages, hub, video, session, &mut goodbye);
     hub.connected.fetch_sub(1, Ordering::AcqRel);
     if hub.session.load(Ordering::Acquire) == session {
+        if hub.news.wants(Wish::Lock) {
+            leaving::lock_soon(hub.clone(), goodbye);
+        }
+        hub.news.reset();
         // Nobody took over: the cursor comes back into the picture
         hub.cursor_on_mac.store(false, Ordering::Release);
     }
@@ -393,9 +469,11 @@ fn live(mut link: Link, mut messages: Vec<Message>, hub: &Hub, video: &SyncSende
     result
 }
 
-fn exchange(link: &mut Link, messages: &mut Vec<Message>, hub: &Hub, video: &SyncSender<Vec<u8>>, session: u64) -> Result<(), Failure> {
+fn exchange(link: &mut Link, messages: &mut Vec<Message>, hub: &Hub, video: &SyncSender<Vec<u8>>, session: u64, goodbye: &mut bool) -> Result<(), Failure> {
     let mut told: Option<(u8, bool, u8, Instant)> = None;
     let mut shape = None;
+    let mut news = Told::default();
+    link.tls.set_buffer_limit(Some(1024 * 1024));
     loop {
         for message in messages.drain(..) {
             match message.kind {
@@ -409,6 +487,16 @@ fn exchange(link: &mut Link, messages: &mut Vec<Message>, hub: &Hub, video: &Syn
                 CURSOR_MODE => {
                     shape = None;
                     hub.cursor_on_mac.store(message.content == [1], Ordering::Release);
+                }
+                ASK => {
+                    let asked: serde_json::Value = serde_json::from_slice(&message.content).unwrap_or_default();
+                    if asked["wishes"].is_object() {
+                        hub.news.set_wishes(&asked["wishes"]);
+                    }
+                    if let Some(order) = asked["music"].as_str().and_then(Order::from_name) {
+                        hub.orders.give(order);
+                    }
+                    *goodbye |= asked["goodbye"] == true;
                 }
                 USB_MOUSE_WANTED => hub.mouse.set_wanted(message.content == [1]),
                 _ => {}
@@ -429,6 +517,9 @@ fn exchange(link: &mut Link, messages: &mut Vec<Message>, hub: &Hub, video: &Syn
             link.send(USB_MOUSE, &[mouse as u8])?;
             link.send(PC_STATE, &[state])?;
             told = Some((wanted, mouse, state, Instant::now()));
+        }
+        for text in hub.news.take(&mut news) {
+            link.send(NEWS, text.as_bytes())?;
         }
         if hub.keyframe_wanted.swap(false, Ordering::AcqRel) {
             link.send(KEYFRAME, &[])?;

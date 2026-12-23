@@ -85,7 +85,7 @@ fn find_cable(devices: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<IMMDevic
 }
 
 /// Name to show: "ms-teams.exe" says less than "Teams"
-fn display_name(program: &str) -> String {
+pub fn display_name(program: &str) -> String {
     let name = program.strip_suffix(".exe").unwrap_or(program);
     let known = [
         ("ms-teams", "Teams"), ("msedge", "Edge"), ("msedgewebview2", "Edge"), ("obs64", "OBS"), ("obs32", "OBS"), ("whatsapp.root", "WhatsApp"),

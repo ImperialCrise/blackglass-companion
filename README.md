@@ -8,6 +8,10 @@ It sits near the clock, takes care of [Sunshine](https://github.com/LizardByte/S
 - **One panel** for everything: who is connected, which Macs are allowed, and the code to allow a new one. No need to open Sunshine's page.
 - **Shared clipboard:** text and pictures, both ways.
 - **Files:** what you send from the Mac lands in a **From Mac** folder on the desktop. Mac screenshots are ready to paste.
+- **Files to the Mac:** drop them in the **To Mac** folder on the desktop. They go to the Downloads of the Mac, then move to **Sent**.
+- **Music, notifications and finished downloads:** they show up at the notch of the Mac, only while it is connected and only if it asks for them. What notifications say is never written anywhere.
+- **PC status:** graphics card, processor and memory, measured only while the page is open on the Mac.
+- **Lock:** Windows can lock itself when the Mac leaves.
 - **Microphone and camera** of the Mac, used only while a Windows app asks for them.
 - **Zero-lag pointer:** the Mac draws the cursor, with the shape Windows wants.
 - **Automatic Game mode** when a game fills the screen.

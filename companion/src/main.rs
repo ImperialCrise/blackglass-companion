@@ -8,15 +8,24 @@ mod camera;
 mod clipboard;
 mod cursor;
 mod files;
+mod finished;
 mod game;
+mod graphics;
+mod health;
 mod install;
 mod language;
+mod leaving;
 mod log;
 mod mic;
 mod mouse;
+mod music;
 mod network;
+mod news;
+mod notes;
+mod outbox;
 mod overhead;
 mod panel;
+mod picture;
 mod protocol;
 mod sunshine;
 
@@ -56,6 +65,9 @@ pub struct Hub {
     pub playing: AtomicBool,
     /// The Mac should slide the picture below its notch
     pub make_room: AtomicBool,
+    pub news: news::News,
+    pub orders: music::Orders,
+    pub outbox: outbox::Outbox,
 }
 
 fn main() {
@@ -128,6 +140,11 @@ fn work() -> Result<(), Box<dyn std::error::Error>> {
         camera::start(hub.clone())
     };
     game::start(hub.clone());
+    music::start(hub.clone());
+    notes::start(hub.clone());
+    health::start(hub.clone());
+    finished::start(hub.clone());
+    outbox::start(hub.clone());
     overhead::start(hub.clone());
     cursor::start(hub.clone());
     mouse::start(hub.clone());

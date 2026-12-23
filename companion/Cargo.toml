@@ -23,6 +23,8 @@ png = "0.18"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "x509-parser"] }
 windows = { workspace = true, features = [
+    "ApplicationModel", "Foundation", "Foundation_Collections", "Media_Control", "Storage_Streams", "UI_Notifications_Management", "Win32_Graphics_Imaging",
+    "Win32_System_Shutdown", "Win32_System_SystemInformation",
     "Win32_Foundation", "Win32_Globalization", "Win32_Networking_WinSock", "Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_Devices_FunctionDiscovery",
     "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Threading",
     "Win32_UI_Shell_PropertiesSystem", "Win32_Security", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_DataExchange",

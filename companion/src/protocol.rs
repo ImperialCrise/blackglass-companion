@@ -12,6 +12,9 @@ pub const ROLE_MOUSE: u8 = 2;
 /// Separate too: a big image delays nothing else
 pub const ROLE_CLIPBOARD: u8 = 3;
 
+/// Files dropped on the PC for the Mac
+pub const ROLE_OUTBOX: u8 = 4;
+
 // Mac to PC, live
 pub const SOUND: u8 = 0x02;
 pub const VIDEO: u8 = 0x03;
@@ -36,6 +39,9 @@ pub const FILE_END: u8 = 0x08;
 pub const CLIP_BEGIN: u8 = 0x0b;
 pub const CLIP_DATA: u8 = 0x0c;
 
+/// JSON, live: {"wishes": {"music": true, ...}}, {"music": "toggle"}, {"goodbye": true}
+pub const ASK: u8 = 0x0d;
+
 // PC to Mac
 pub const WANTED: u8 = 0x81;
 pub const KEYFRAME: u8 = 0x82;
@@ -53,6 +59,9 @@ pub const MAKE_ROOM: u8 = 4;
 
 /// Name of the application listening to the microphone, in UTF-8, sent before WANTED
 pub const MIC_APP: u8 = 0x87;
+
+/// JSON, only what the Mac asked for: see news.rs
+pub const NEWS: u8 = 0x88;
 
 pub const WANTS_MIC: u8 = 1;
 pub const WANTS_CAMERA: u8 = 2;

@@ -1,13 +1,12 @@
 //! Prevents sleep while a Mac is connected or the PC is working, and for a while after.
 //! The rest of the time, Windows sleeps according to its own settings.
 
+use crate::graphics::Graphics;
 use crate::{log, Hub};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::core::{s, w};
 use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
 use windows::Win32::System::Threading::GetSystemTimes;
 
@@ -39,14 +38,14 @@ impl Decision {
 }
 
 #[derive(Default)]
-struct Processor {
+pub struct Processor {
     idle: u64,
     total: u64,
 }
 
 impl Processor {
     /// Average load since the previous call
-    fn percent(&mut self) -> u64 {
+    pub fn percent(&mut self) -> u64 {
         let [mut idle, mut kernel, mut user] = [FILETIME::default(); 3];
         if unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.is_err() {
             return 0;
@@ -58,38 +57,6 @@ impl Processor {
         let first = self.total == 0;
         (self.idle, self.total) = (idle, total);
         if first || delta == 0 { 0 } else { 100 - (idle_delta * 100 / delta).min(100) }
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct Utilization {
-    gpu: u32,
-    memory: u32,
-}
-
-/// NVIDIA card, queried through the library installed with its driver
-struct Graphics {
-    device: *mut core::ffi::c_void,
-    utilization: unsafe extern "C" fn(*mut core::ffi::c_void, *mut Utilization) -> i32,
-}
-
-impl Graphics {
-    fn open() -> Option<Self> {
-        unsafe {
-            let library = LoadLibraryExW(w!("nvml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
-            let init: unsafe extern "C" fn() -> i32 = std::mem::transmute(GetProcAddress(library, s!("nvmlInit_v2"))?);
-            let by_index: unsafe extern "C" fn(u32, *mut *mut core::ffi::c_void) -> i32 =
-                std::mem::transmute(GetProcAddress(library, s!("nvmlDeviceGetHandleByIndex_v2"))?);
-            let utilization = std::mem::transmute(GetProcAddress(library, s!("nvmlDeviceGetUtilizationRates"))?);
-            let mut device = std::ptr::null_mut();
-            (init() == 0 && by_index(0, &mut device) == 0).then_some(Self { device, utilization })
-        }
-    }
-
-    fn percent(&self) -> u64 {
-        let mut value = Utilization::default();
-        if unsafe { (self.utilization)(self.device, &mut value) } == 0 { value.gpu as u64 } else { 0 }
     }
 }
 
@@ -144,10 +111,5 @@ mod tests {
         assert_eq!(processor.percent(), 0);
         std::thread::sleep(Duration::from_millis(300));
         assert!(processor.percent() <= 100);
-        if let Some(graphics) = Graphics::open() {
-            let percent = graphics.percent();
-            println!("graphics card: {percent}%");
-            assert!(percent <= 100);
-        }
     }
 }

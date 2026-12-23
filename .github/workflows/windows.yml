@@ -44,9 +44,10 @@ jobs:
         with:
           name: BlackglassCompanion
       - run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/$TAG.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > notes.md || : > notes.md
+          printf '\nWindows 10 or 11, 64-bit. [How to install](https://github.com/%s#install)\n' "$GITHUB_REPOSITORY" >> notes.md
           sha256sum BlackglassCompanion.zip > BlackglassCompanion.zip.sha256
-          gh release create "$TAG" BlackglassCompanion.zip BlackglassCompanion.zip.sha256 --repo "$GITHUB_REPOSITORY" --prerelease --title "Blackglass Companion $TAG" \
-            --notes "Windows 10 or 11, 64-bit. [How to install](https://github.com/$GITHUB_REPOSITORY#install)"
+          gh release create "$TAG" BlackglassCompanion.zip BlackglassCompanion.zip.sha256 --repo "$GITHUB_REPOSITORY" --prerelease --title "Blackglass Companion $TAG" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
