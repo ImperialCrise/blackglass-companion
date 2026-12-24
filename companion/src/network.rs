@@ -312,6 +312,8 @@ fn send_files(mut link: Link, mut messages: Vec<Message>, hub: &Hub) -> Result<(
             if ended.is_some_and(|when| when.elapsed() > FILE_ANSWER) {
                 return Err("the Mac did not confirm the file".into());
             }
+            // The Mac says nothing while it receives: WRITE_LIMIT and FILE_ANSWER watch it instead
+            link.heard = Instant::now();
             for _ in 0..8 {
                 if ended.is_some() {
                     break;
